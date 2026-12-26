@@ -1092,6 +1092,9 @@ boolean attack(creature *attacker, creature *defender, boolean lungeAttack) {
 
     if (sneakAttack || defenderWasAsleep || defenderWasParalyzed || lungeAttack || attackHit(attacker, defender)) {
         // If the attack hit:
+#ifdef PAGER
+        pager_fx(defender == &player ? FX_STEP : canSeeMonster(defender) ? FX_HIT : FX_STEP);
+#endif
         damage = (defender->info.flags & (MONST_IMMUNE_TO_WEAPONS | MONST_INVULNERABLE)
                   ? 0 : randClump(attacker->info.damage) * monsterDamageAdjustmentAmount(attacker) / FP_FACTOR);
 
@@ -1254,6 +1257,9 @@ boolean attack(creature *attacker, creature *defender, boolean lungeAttack) {
 
         return true;
     } else { // if the attack missed
+#ifdef PAGER
+        if (canSeeMonster(attacker) || canSeeMonster(defender)) pager_fx(FX_MISS);
+#endif
         if (!rogue.blockCombatText) {
             if (sightUnseen) {
                 if (!rogue.heardCombatThisTurn) {
@@ -1643,6 +1649,9 @@ void killCreature(creature *decedent, boolean administrativeDeath) {
         // monster has already been killed; let's avoid overkill
         return;
     }
+#ifdef PAGER
+    if (!administrativeDeath && decedent != &player && canSeeMonster(decedent)) pager_fx(FX_KILL);
+#endif
 
     if (decedent != &player) {
         decedent->bookkeepingFlags |= MB_IS_DYING;

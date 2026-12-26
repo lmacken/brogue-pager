@@ -535,6 +535,10 @@ static void initializeMenuButtons(buttonState *state, brogueButton buttons[5]) {
 
 // This is basically the main loop for the game.
 void mainInputLoop(void) {
+#ifdef PAGER
+    pager_main_loop();
+    return;
+#endif
     pos oldTargetLoc = { 0, 0 };
     short steps, oldRNG, dir;
     pos path[1000];
@@ -2110,6 +2114,10 @@ void colorFlash(const color *theColor, unsigned long reqTerrainFlags,
 // x and y are global coordinates, not within the playing square
 void funkyFade(screenDisplayBuffer *displayBuf, const color *colorStart,
                const color *colorEnd, short stepCount, short x, short y, boolean invert) {
+#ifdef PAGER
+    pager_fade(colorStart, stepCount * 5, invert);
+    return;
+#endif
     short i, j, n, weight;
     double x2, y2, weightGrid[COLS][ROWS][3], percentComplete;
     color tempColor, colorMid, foreColor, backColor;
@@ -2389,6 +2397,14 @@ boolean pauseAnimation(short milliseconds, PauseBehavior behavior) {
 }
 
 void nextBrogueEvent(rogueEvent *returnEvent, boolean textInput, boolean colorsDance, boolean realInputEvenInPlayback) {
+#ifdef PAGER
+    if (pager_load_is_over()) {     // whoever still asks for a key gets this one
+        memset(returnEvent, 0, sizeof(*returnEvent));
+        returnEvent->eventType = KEYSTROKE;
+        returnEvent->param1 = ESCAPE_KEY;
+        return;
+    }
+#endif
     rogueEvent recordingInput;
     boolean repeatAgain, interaction;
     short pauseDuration;
@@ -2727,6 +2743,9 @@ boolean getInputTextString(char *inputText,
                            const char *promptSuffix,
                            short textEntryType,
                            boolean useDialogBox) {
+#ifdef PAGER
+    return pager_text(inputText, prompt, maxLength, defaultEntry, textEntryType == TEXT_INPUT_NUMBERS);
+#endif
     short charNum, i, x, y, promptSuffixLen, defaultEntrylengthOverflow;
     char keystroke, suffix[100];
     const short textEntryBounds[TEXT_INPUT_TYPES][2] = {{' ', '~'}, {' ', '~'}, {'0', '9'}};
@@ -2847,6 +2866,10 @@ void displayCenteredAlert(char *message) {
 
 // Flashes a message on the screen starting at (x, y) lasting for the given time (in ms) and with the given colors.
 void flashMessage(char *message, short x, short y, int time, const color *fColor, const color *bColor) {
+#ifdef PAGER
+    if (!rogue.playbackFastForward) pager_alert(message, time, fColor, bColor);
+    return;
+#endif
     boolean fastForward;
     int     i, j, messageLength, percentComplete, previousPercentComplete;
     color backColors[COLS], backColor, foreColor;
@@ -3017,6 +3040,9 @@ static void dequeueEvent(void) {
 // Empty the message archive
 void clearMessageArchive(void) {
     messageArchivePosition = 0;
+#ifdef PAGER
+    pager_silence();
+#endif
 }
 
 // Get a pointer to the archivedMessage the given number of entries back in history.
@@ -3357,6 +3383,10 @@ static short scrollMessageArchive(char messages[MESSAGE_ARCHIVE_LINES][COLS*2], 
 }
 
 void displayMessageArchive(void) {
+#ifdef PAGER
+    pager_log();
+    return;
+#endif
     short length, offset, height;
     char messageBuffer[MESSAGE_ARCHIVE_LINES][COLS*2];
 
@@ -3383,6 +3413,11 @@ void displayMessageArchive(void) {
 // It will disappear when messages are refreshed and will not be archived.
 // This is primarily used to display prompts.
 void temporaryMessage(const char *msg, unsigned long flags) {
+#ifdef PAGER
+    pager_prompt(msg);
+    if (flags & REQUIRE_ACKNOWLEDGMENT) pager_more();
+    return;
+#endif
     char message[COLS];
     short i, j;
 
@@ -3421,6 +3456,10 @@ void messageWithColor(const char *msg, const color *theColor, unsigned long flag
 }
 
 void flavorMessage(const char *msg) {
+#ifdef PAGER
+    pager_flavor(msg);
+    return;
+#endif
     short i;
     char text[COLS*20];
 
@@ -3502,6 +3541,9 @@ void message(const char *msg, unsigned long flags) {
     }
 
     displayRecentMessages();
+#ifdef PAGER
+    pager_message(msg, flags);
+#endif
 
     if ((flags & REQUIRE_ACKNOWLEDGMENT) || rogue.cautiousMode) {
         displayMoreSign();
@@ -3518,6 +3560,9 @@ void message(const char *msg, unsigned long flags) {
 
 // Only used for the "you die..." message, to enable posthumous inventory viewing.
 void displayMoreSignWithoutWaitingForAcknowledgment(void) {
+#ifdef PAGER
+    return;
+#endif
     if (strLenWithoutEscapes(displayedMessage[0]) < DCOLS - 8 || messagesUnconfirmed > 0) {
         printString("--MORE--", COLS - 8, MESSAGE_LINES-1, &black, &white, 0);
     } else {
@@ -3526,6 +3571,10 @@ void displayMoreSignWithoutWaitingForAcknowledgment(void) {
 }
 
 void displayMoreSign(void) {
+#ifdef PAGER
+    pager_more();
+    return;
+#endif
     short i;
 
     if (rogue.autoPlayingLevel) {
@@ -3696,6 +3745,9 @@ enum entityDisplayTypes {
 // we won't know if it will fit on the screen in normal order until we try.
 // So if we try and fail, this function will call itself again, but with this set to true.
 void refreshSideBar(short focusX, short focusY, boolean focusedEntityMustGoFirst) {
+#ifdef PAGER
+    if (!pager_sidebar) return;      // nobody sees it here
+#endif
     short printY, oldPrintY, shortestDistance, i, j, k, px, py, x = 0, y = 0, displayEntityCount, indirectVision;
     creature *closestMonst = NULL;
     item *theItem, *closestItem = NULL;
@@ -4067,6 +4119,10 @@ char nextKeyPress(boolean textInput) {
 #define BROGUE_HELP_LINE_COUNT  34
 
 void printHelpScreen(void) {
+#ifdef PAGER
+    pager_help();
+    return;
+#endif
     short i, j;
     char helpText[BROGUE_HELP_LINE_COUNT][DCOLS*3] = {
         "",
@@ -4190,6 +4246,10 @@ static void printDiscoveries(short category, short count, unsigned short itemCha
 
 /// @brief Display the feats screen. Lists all feats and their achievement status.
 void displayFeatsScreen(void) {
+#ifdef PAGER
+    pager_feats(false);
+    return;
+#endif
     char availableColorEscape[5] = "", achievedColorEscape[5] = "", failedColorEscape[5] = "";
     encodeMessageColor(availableColorEscape, 0, &white);
     encodeMessageColor(achievedColorEscape, 0, &advancementMessageColor);
@@ -4242,6 +4302,10 @@ void displayFeatsScreen(void) {
 }
 
 void printDiscoveriesScreen(void) {
+#ifdef PAGER
+    pager_discoveries();
+    return;
+#endif
     short i, j, y;
     const SavedDisplayBuffer rbuf = saveDisplayBuffer();
 
@@ -4280,6 +4344,10 @@ void printDiscoveriesScreen(void) {
 }
 
 void printHighScores(boolean hiliteMostRecent) {
+#ifdef PAGER
+    pager_scores(hiliteMostRecent);
+    return;
+#endif
     short i, hiliteLineNum, maxLength = 0, leftOffset;
     rogueHighScoresEntry list[HIGH_SCORES_COUNT] = {{0}};
     char buf[DCOLS*3];
@@ -4393,6 +4461,10 @@ void displayGrid(short **map) {
 
 /// @brief Display a message with the seed #, turn #, game mode (except normal), and game version
 void printSeed(void) {
+#ifdef PAGER
+    pager_seed();
+    return;
+#endif
     char buf[COLS];
     char mode[14] = "";
 
@@ -4968,6 +5040,9 @@ void rectangularShading(short x, short y, short width, short height,
 short printTextBox(char *textBuf, short x, short y, short width,
                    const color *foreColor, const color *backColor,
                    brogueButton *buttons, short buttonCount) {
+#ifdef PAGER
+    return pager_text_box(textBuf, buttons, buttonCount);
+#endif
     short x2, y2, lineCount, i, bx, by, padLines;
 
     if (width <= 0) {

@@ -84,6 +84,10 @@
 
 // set to false to disable references to keystrokes (e.g. for a tablet port)
 #define KEYBOARD_LABELS true
+#ifdef PAGER
+#undef KEYBOARD_LABELS
+#define KEYBOARD_LABELS false
+#endif
 
 //#define AUDIT_RNG             // VERY slow, but sometimes necessary to debug out-of-sync recording errors
 //#define GENERATE_FONT_FILES   // Displays font in grid upon startup, which can be screen-captured into font files for PC.
@@ -196,6 +200,13 @@ typedef struct windowpos {
 
 #define INPUT_RECORD_BUFFER_THRESHOLD 1000   // the threshold size before flushing the record buffer to disk
 #define INPUT_RECORD_BUFFER_MAX_SIZE  1100   // the maximum size of the record buffer
+#ifdef PAGER
+// (more than any command takes: see flushBufferToFile)
+#undef INPUT_RECORD_BUFFER_THRESHOLD
+#undef INPUT_RECORD_BUFFER_MAX_SIZE
+#define INPUT_RECORD_BUFFER_THRESHOLD 30000
+#define INPUT_RECORD_BUFFER_MAX_SIZE  30100
+#endif
 #define DEFAULT_PLAYBACK_DELAY  50
 
 #define HIGH_SCORES_COUNT       30
@@ -3545,6 +3556,9 @@ extern "C" {
     
 #if defined __cplusplus
 }
+#endif
+#ifdef PAGER
+#include "pager_hooks.h"
 #endif
 
 #endif

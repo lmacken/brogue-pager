@@ -3457,6 +3457,9 @@ boolean spawnDungeonFeature(short x, short y, dungeonFeature *feat, boolean refr
         }
     }
 
+#ifdef PAGER
+    if (succeeded && refreshCell && feat->tile) pager_feature(x, y, feat);
+#endif
     if (succeeded) {
         if ((feat->flags & DFF_AGGRAVATES_MONSTERS) && feat->effectRadius) {
             aggravateMonsters(feat->effectRadius, x, y, &gray);

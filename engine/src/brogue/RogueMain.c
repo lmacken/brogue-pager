@@ -959,6 +959,9 @@ void startLevel(short oldLevelNumber, short stairDirection) {
     flushBufferToFile();
     deleteAllFlares(); // So discovering something on the same turn that you fall down a level doesn't flash stuff on the previous level.
     hideCursor();
+#ifdef PAGER
+    pager_level();
+#endif
 }
 
 static void freeGlobalDynamicGrid(short ***grid) {
@@ -1062,6 +1065,11 @@ void freeEverything(void) {
     levels = NULL;
 
     free(rogue.featRecord);
+#ifdef PAGER
+    // (the port draws while there is no game, too)
+    monsters = NULL;
+    floorItems = packItems = NULL;
+#endif
 }
 
 void gameOver(char *killedBy, boolean useCustomPhrasing) {
@@ -1111,6 +1119,10 @@ void gameOver(char *killedBy, boolean useCustomPhrasing) {
 
         do {
             if (rogue.playbackMode) break;
+#ifdef PAGER
+            if (D_IMMORTAL) pager_more();       // (else further down)
+            break;
+#endif
             nextBrogueEvent(&theEvent, false, false, false);
             if (theEvent.eventType == KEYSTROKE
                 && theEvent.param1 != ACKNOWLEDGE_KEY
@@ -1153,6 +1165,9 @@ void gameOver(char *killedBy, boolean useCustomPhrasing) {
 
     if (rogue.quit) {
         blackOutScreen();
+#ifdef PAGER
+    } else if (!rogue.playbackMode) {   // (further down)
+#endif
     } else {
         screenDisplayBuffer dbuf = displayBuffer;
         funkyFade(&dbuf, &black, 0, 120, mapToWindowX(player.loc.x), mapToWindowY(player.loc.y), false);
@@ -1190,8 +1205,25 @@ void gameOver(char *killedBy, boolean useCustomPhrasing) {
     strcat(highScoreText, ".");
 
     strcpy(theEntry.description, highScoreText);
+#ifdef PAGER
+    // Now, and not after the screens: those may be looked at until the battery is empty
+    pager_ended();
+    const boolean scored = !rogue.playbackMode && rogue.mode != GAME_MODE_WIZARD && saveHighScore(theEntry);
+    if (!rogue.playbackMode && rogue.mode == GAME_MODE_NORMAL) {
+        saveRunHistory(rogue.quit ? "Quit" : "Died", rogue.quit ? "-" : killedBy, (int) theEntry.score, numGems);
+    }
+    if (!rogue.quit && !rogue.playbackMode) {
+        screenDisplayBuffer dbuf = displayBuffer;
+        pager_more();
+        funkyFade(&dbuf, &black, 0, 120, mapToWindowX(player.loc.x), mapToWindowY(player.loc.y), false);
+    }
+#endif
 
     if (!rogue.quit) {
+#ifdef PAGER
+        pager_epitaph(buf);
+        pager_quiet = true;
+#endif
         printString(buf, (COLS - strLenWithoutEscapes(buf)) / 2, ROWS / 2, &gray, &black, 0);
 
         y = ROWS / 2 + 3;
@@ -1208,10 +1240,17 @@ void gameOver(char *killedBy, boolean useCustomPhrasing) {
         displayMoreSign();
     }
 
+#ifdef PAGER
+    pager_quiet = false;
+#endif
     if (serverMode) {
         blackOutScreen();
         saveRecordingNoPrompt(recordingFilename);
     } else {
+#ifdef PAGER
+        if (scored) printHighScores(true);
+        if (false)
+#endif
         if (!rogue.playbackMode && saveHighScore(theEntry)) {
             printHighScores(true);
         }
@@ -1233,6 +1272,9 @@ void gameOver(char *killedBy, boolean useCustomPhrasing) {
         notifyEvent(GAMEOVER_RECORDING, 0, 0, "recording ended", "none");
     }
 
+#ifdef PAGER
+    if (false)
+#endif
     if (!rogue.playbackMode && rogue.mode == GAME_MODE_NORMAL) {
         saveRunHistory(rogue.quit ? "Quit" : "Died", rogue.quit ? "-" : killedBy, (int) theEntry.score, numGems);
     }
@@ -1259,6 +1301,11 @@ void victory(boolean superVictory) {
         displayLevel();
     }
 
+#ifdef PAGER
+    pagerWhole();
+    flushBufferToFile();
+    pager_quiet = true;     // pager_triumph shows it all
+#endif
     //
     // First screen - Congratulations...
     //
@@ -1375,8 +1422,17 @@ void victory(boolean superVictory) {
     rogue.playbackMode = false;
     rogue.playbackMode = isPlayback;
 
+#ifdef PAGER
+    if (!rogue.playbackMode && rogue.mode == GAME_MODE_NORMAL) {
+        saveRunHistory(victoryVerb, "-", (int) theEntry.score, gemCount);
+    }
+    pager_triumph(superVictory, totalValue);
+#endif
     displayMoreSign();
 
+#ifdef PAGER
+    pager_quiet = false;
+#endif
     if (serverMode) {
         saveRecordingNoPrompt(recordingFilename);
     } else {
@@ -1399,6 +1455,9 @@ void victory(boolean superVictory) {
         notifyEvent(GAMEOVER_RECORDING, 0, 0, "recording ended", "none");
     }
 
+#ifdef PAGER
+    if (false)
+#endif
     if (!rogue.playbackMode && rogue.mode == GAME_MODE_NORMAL) {
         saveRunHistory(victoryVerb, "-", (int) theEntry.score, gemCount);
     }

@@ -2127,6 +2127,9 @@ static void decrementPlayerStatus(void) {
 static boolean dangerChanged(boolean danger[4]) {
     for (enum directions dir = 0; dir < 4; dir++) {
         const pos newLoc = posNeighborInDirection(player.loc, dir);
+#ifdef PAGER
+        if (!isPosInMap(newLoc)) continue;
+#endif
         if (danger[dir] != monsterAvoids(&player, newLoc)) {
             return true;
         }
@@ -2138,6 +2141,14 @@ void autoRest(void) {
     boolean danger[4];
     for (enum directions dir = 0; dir < 4; dir++) {
         const pos newLoc = posNeighborInDirection(player.loc, dir);
+#ifdef PAGER
+        // On stairs at the edge of the map, one of the four is not on it. What
+        // was read there never changed anything, but it was read past the end
+        if (!isPosInMap(newLoc)) {
+            danger[dir] = true;
+            continue;
+        }
+#endif
         danger[dir] = monsterAvoids(&player, newLoc);
     }
 
@@ -2173,6 +2184,9 @@ void autoRest(void) {
                && !rogue.disturbed
                && (!initiallyEmbedded || cellHasTerrainFlag(player.loc, T_OBSTRUCTS_PASSABILITY))) {
 
+#ifdef PAGER
+            pagerWhole();
+#endif
             recordKeystroke(REST_KEY, false, false);
             rogue.justRested = true;
             playerTurnEnded();
@@ -2182,6 +2196,9 @@ void autoRest(void) {
         }
     } else {
         for (int i=0; i<100 && !rogue.disturbed; i++) {
+#ifdef PAGER
+            pagerWhole();
+#endif
             recordKeystroke(REST_KEY, false, false);
             rogue.justRested = true;
             playerTurnEnded();

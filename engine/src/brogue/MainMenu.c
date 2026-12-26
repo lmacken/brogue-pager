@@ -234,6 +234,17 @@ static void initializeMenuFlames(boolean includeTitle,
             }
         }
 
+#ifdef PAGER
+        // The port draws the letters finer, and larger: the flames come out of those
+        pager_logo(mask);
+        colorSourceCount = COLS;
+        for (i=0; i<COLS; i++) {
+            for (j=0; j<ROWS; j++) {
+                colors[i][j] = mask[i][j] ? &flameTitleColor : NULL;
+                colorSourceCount += colors[i][j] != NULL;
+            }
+        }
+#endif
         // Anti-alias the mask.
         antiAlias(mask);
     }
@@ -511,6 +522,17 @@ static void titleMenu(void) {
     color colorStorage[COLS];
     unsigned char mask[COLS][ROWS];
 
+#ifdef PAGER
+    seedRandomGenerator(pager_title_start());
+    rogue.nextGamePath[0] = '\0';
+    rogue.nextGameSeed = 0;
+    initializeMenuFlames(true, colors, colorStorage, colorSources, flames, mask);
+    rogue.creaturesWillFlashThisTurn = false;
+    do {
+        updateMenuFlames(colors, colorSources, flames);
+    } while (pager_title(flames));
+    return;
+#endif
     // Main menu
     buttonState mainMenu;
     brogueButton mainButtons[MAIN_MENU_BUTTON_COUNT];
@@ -689,6 +711,9 @@ static int fileEntryCompareDates(const void *a, const void *b) {
 #define FILES_ON_PAGE_MAX               (min(26, ROWS - 7)) // Two rows (top and bottom) for flames, two rows for border, one for prompt, one for heading.
 #define MAX_FILENAME_DISPLAY_LENGTH     53
 boolean dialogChooseFile(char *path, const char *suffix, const char *prompt) {
+#ifdef PAGER
+    return pager_choose_file(path, suffix, prompt);
+#endif
     short i, j, count, x, y, width, height, suffixLength, pathLength, maxPathLength, currentPageStart;
     brogueButton buttons[FILES_ON_PAGE_MAX + 2];
     fileEntry *files;
@@ -937,6 +962,10 @@ static void addRuntoGameStats(rogueRun *run, gameStats *stats) {
 /// @brief Display the game stats screen
 /// Includes "All Time" stats and "Recent" stats. The player can reset their recent stats at any time.
 static void viewGameStats(void) {
+#ifdef PAGER
+    pager_stats();
+    return;
+#endif
 
     gameStats allTimeStats = {0};
     gameStats recentStats = {0};
@@ -1124,6 +1153,10 @@ void mainBrogueJunction(void) {
     do {
         rogue.gameHasEnded = false;
         rogue.playbackFastForward = false;
+#ifdef PAGER
+        pager_next();
+        initializeGameVariant();
+#endif
         rogue.playbackMode = false;
         switch (rogue.nextGame) {
             case NG_NOTHING:

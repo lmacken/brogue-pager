@@ -1,0 +1,23 @@
+What is in this repository, and under which terms:
+
+  engine/COPYING                 The GNU Affero General Public License, version 3.
+                                 Brogue, what was written for the Pager, the
+                                 payload, the tests and the tools are under this
+                                 or, if you like, any later version.
+
+  engine/assets/LICENSE.txt      Creative Commons Attribution-ShareAlike 4.0, for
+                                 the tiles: tiles.png, and tiles.dat made of it.
+
+  engine/pager/APACHE.TXT        The Apache License 2.0 of Open Sans, whose letters
+                                 are in engine/pager/pager_font.c.
+
+  engine/pager/MUSL.TXT          The MIT licence of musl, the C library that is
+                                 in the built program.
+
+  engine/external/cJSON          The MIT licence, at the top of its files. Only the
+                                 tests use it.
+
+  img/                           The pictures show the game with its tiles, and are
+                                 under Creative Commons Attribution-ShareAlike 4.0.
+
+  NOTICE.txt                     Everybody whose work is in this, and the terms.

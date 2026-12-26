@@ -874,6 +874,9 @@ void pickUpItemAt(pos loc) {
 
         if (theItem->category & GOLD) {
             rogue.gold += theItem->quantity;
+#ifdef PAGER
+            pager_fx(FX_GOLD);
+#endif
             rogue.featRecord[FEAT_TONE] = false;
             sprintf(buf, "you found %i pieces of gold.", theItem->quantity);
             messageWithColor(buf, &itemMessageColor, 0);
@@ -889,6 +892,9 @@ void pickUpItemAt(pos loc) {
         }
 
         theItem = addItemToPack(theItem);
+#ifdef PAGER
+        pager_fx(theItem->category & (KEY | AMULET) ? FX_KEY : FX_PICKUP);
+#endif
 
         itemName(theItem, buf2, true, true, NULL); // include suffix, article
 
@@ -921,6 +927,9 @@ void pickUpItemAt(pos loc) {
         itemName(theItem, buf2, false, true, NULL); // include article
         sprintf(buf, "Your pack is too full to pick up %s.", buf2);
         messageWithColor(buf, &badMessageColor, 0);
+#ifdef PAGER
+        pager_refused(loc);
+#endif
     }
 }
 
@@ -2811,6 +2820,9 @@ char displayInventory(unsigned short categoryMask,
                       unsigned long forbiddenFlags,
                       boolean waitForAcknowledge,
                       boolean includeButtons) {
+#ifdef PAGER
+    return pager_inventory(categoryMask, requiredFlags, forbiddenFlags, waitForAcknowledge, includeButtons);
+#endif
     item *theItem;
     short i, j, m, maxLength = 0, itemNumber, itemCount, equippedItemCount;
     short extraLineCount = 0;
@@ -3434,6 +3446,9 @@ void aggravateMonsters(short distance, short x, short y, const color *flashColor
     if (grid[player.loc.x][player.loc.y] >= 0 && grid[player.loc.x][player.loc.y] <= distance) {
         discover(x, y);
         discoverCell(x, y);
+#ifdef PAGER
+        pager_fx(FX_ALARM);     // (heard where upstream says that it is)
+#endif
         colorFlash(flashColor, 0, (DISCOVERED | MAGIC_MAPPED), 10, distance, x, y);
         if (!playerCanSee(x, y)) {
             message("You hear a piercing shriek; something must have triggered a nearby alarm.", 0);
@@ -4885,6 +4900,9 @@ static boolean zapInner(pos originLoc, pos targetLoc, bolt *theBolt, boolean hid
     y = originLoc.y;
 
     initialBoltLength = boltLength = 5 * theBolt->magnitude;
+#ifdef PAGER
+    if (playerCanSee(x, y)) pager_fx(FX_ZAP);
+#endif
     if (reverseBoltDir) {
         numCells = -1;
         for (int i = 0; i < beckonCoordinatesLen; i++) {
@@ -5687,6 +5705,9 @@ boolean chooseTarget(pos *returnLoc,
         return true;
     }
 
+#ifdef PAGER
+    return pager_choose_target(returnLoc, maxDistance, targetMode, theItem);
+#endif
     oldRNG = rogue.RNG;
     rogue.RNG = RNG_COSMETIC;
 
@@ -6118,6 +6139,9 @@ static boolean hitMonsterWithProjectileWeapon(creature *thrower, creature *monst
 }
 
 static void throwItem(item *theItem, creature *thrower, pos targetLoc, short maxDistance) {
+#ifdef PAGER
+    if (playerCanSee(thrower->loc.x, thrower->loc.y)) pager_fx(FX_THROW);
+#endif
     short i, numCells;
     creature *monst = NULL;
     char buf[COLS*3], buf2[COLS*3], buf3[COLS*3];
@@ -6737,6 +6761,9 @@ boolean eat(item *theItem, boolean recordCommands) {
     }
 
     player.status[STATUS_NUTRITION] = min(foodTable[theItem->kind].power + player.status[STATUS_NUTRITION], STOMACH_SIZE);
+#ifdef PAGER
+    pager_fx(FX_EAT);
+#endif
     if (theItem->kind == RATION) {
         messageWithColor("That food tasted delicious!", &itemMessageColor, 0);
     } else {
@@ -7017,6 +7044,9 @@ boolean readScroll(item *theItem) {
     }
 
     // Past the point of no return.
+#ifdef PAGER
+    pager_fx(FX_READ);
+#endif
     recordApplyItemCommand(theItem);
 
     switch (theItem->kind) {
@@ -7295,6 +7325,9 @@ boolean drinkPotion(item *theItem) {
 
     confirmMessages();
     magnitude = randClump(potionKind.range);
+#ifdef PAGER
+    pager_fx(FX_DRINK);
+#endif
 
     switch (theItem->kind) {
         case POTION_LIFE:
@@ -7771,6 +7804,9 @@ boolean equipItem(item *theItem, boolean force, item *unequipHint) {
     if (previouslyEquippedItem && !unequipItem(previouslyEquippedItem, force)) {
         return false; // already using a cursed item
     }
+#ifdef PAGER
+    if (!force) pager_fx(FX_EQUIP);
+#endif
     if (theItem->category & WEAPON) {
         rogue.weapon = theItem;
         strengthCheck(theItem, !force);
@@ -8081,3 +8117,8 @@ unsigned long itemValue(const item *theItem) {
             break;
     }
 }
+#ifdef PAGER
+boolean pagerCanTarget(const creature *monst, const item *theItem, enum autoTargetMode mode) {
+    return canAutoTargetMonster(monst, theItem, mode);
+}
+#endif

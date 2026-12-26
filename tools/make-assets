@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+"""make-assets - the tiles, the title and the letters, in the sizes that the Pager shows
+
+    tools/make-assets [FONT.ttf]
+
+Brogue's tiles are drawn once, 128 x 232 dots each, in engine/assets/tiles.png,
+and scaled to the window when the game starts. That takes a while on the Pager,
+and cells are square there, so it is done here:
+
+    engine/assets/tiles.dat     16 levels of grey, in 12x12, 16x16 and 24x24
+    engine/pager/pager_logo.c   the title, finer than Brogue's, which is made of characters
+    engine/pager/pager_font.c   letters of Open Sans Semibold (Apache License 2.0)
+
+What this writes is kept in the repository, so nobody has to run it to build. It
+needs Pillow. Without a font, only the tiles and the title are made.
+
+Copyright (C) 2026 Luke Macken. GNU Affero General Public License, version 3 or later.
+"""
+import math
+import struct
+import sys
+from pathlib import Path
+
+from PIL import Image, ImageChops, ImageDraw, ImageFont
+
+ROOT = Path(__file__).resolve().parent.parent
+TW, TH, COLS, ROWS = 128, 232, 16, 24
+SIZES = (12, 16, 24)
+
+# How Brogue treats each tile (src/platform/tiles.c): s fills its cell, f keeps
+# its shape, t is a letter, # another sign
+KIND = ("ffffffffffffffff", "ssssssssssssssss", "#t##########t#t#", "tttttttttttt###t",
+        "#ttttttttttttttt", "ttttttttttt#####", "#ttttttttttttttt", "ttttttttttt#####",
+        "################", "################", "################", "################",
+        "tttttttttttttttt", "ttttttt#tttttttt", "tttttttttttttttt", "ttttttt#tttttttt",
+        "ffsfsfsffsssssss", "ssfsfsffffffffff", "fffffffffffffsff", "ffffffffffffffff",
+        "fsssfffffffffffs", "fsffffffffffffff", "ffffssssffssffff", "ffffsfffffssssff")
+
+
+def linear(im):
+    """grey as light: the mean of black and white is not half as bright"""
+    return im.point(lambda v: v * v // 255)
+
+
+def curved(im):
+    return im.point(lambda v: round((v * 255) ** 0.5))
+
+
+def tile(sheet, n, size):
+    r, c = divmod(n, COLS)
+    t = sheet.crop((c * TW, r * TH, (c + 1) * TW, (r + 1) * TH))
+    box = t.point(lambda v: 255 if v > 24 else 0).getbbox()
+    out = Image.new("L", (size, size), 0)
+    if not box:
+        return out
+    kind = KIND[r][c]
+    if kind == "s":
+        return t.resize((size, size), Image.Resampling.BOX)
+    if kind in "t#":
+        # all letters alike: from the top of a capital to the bottom of a g
+        scale = size * 0.0051
+        w, h = round(TW * scale * 1.2), round(TH * scale)
+        small = t.resize((w, h), Image.Resampling.LANCZOS)
+        out.paste(small, ((size - w) // 2, round(size * 0.5 - h * 0.55)))
+        return out
+    # a creature or a thing: as large as fits, but small things stay small
+    bw, bh = box[2] - box[0], box[3] - box[1]
+    room = size - (1 if size > 12 else 0)
+    scale = min(size / bw, room / bh, size * 0.0098)
+    w, h = max(1, round(bw * scale)), max(1, round(bh * scale))
+    small = t.crop(box).resize((w, h), Image.Resampling.LANCZOS)
+    x = (size - w) // 2
+    y = (size - h) // 2
+    if bh > 110:                    # what stands, stands on the ground
+        y = size - h - (1 if size - h > 1 else 0)
+    out.paste(small, (x, y))
+    return out
+
+
+def nibbles(im):
+    """a column after the other, each from the bottom up, as the panel has them"""
+    w, h = im.size
+    px = im.load()
+    flat = [min(15, (px[x, y] * 15 + 127) // 255) for x in range(w) for y in range(h - 1, -1, -1)]
+    return bytes(flat[i] | flat[i + 1] << 4 for i in range(0, len(flat), 2))
+
+
+def tiles():
+    sheet = linear(Image.open(ROOT / "engine/assets/tiles.png").convert("L"))
+    out = [b"BTL1", struct.pack("<HH", len(SIZES), COLS * ROWS)]
+    # how much of each is covered, for the map of the whole level
+    cover = bytearray()
+    for n in range(COLS * ROWS):
+        small = curved(tile(sheet, n, 16))
+        cover.append(sum(small.tobytes()) // 256)
+    for size in SIZES:
+        out.append(struct.pack("<H", size))
+        for n in range(COLS * ROWS):
+            out.append(nibbles(curved(tile(sheet, n, size))))
+    out.append(bytes(cover))
+    data = b"".join(out)
+    (ROOT / "engine/assets/tiles.dat").write_bytes(data)
+    print(f"engine/assets/tiles.dat: {len(data)} bytes")
+
+
+FONTS = (("small", 11), ("normal", 13), ("big", 18))
+CHARS = [chr(c) for c in range(32, 127)] + ["\u00b0", "\u00b7", "\u2026", "\u00d7"]
+
+
+def font(path):
+    out = ["// pager_font.c - made by tools/make-assets: do not edit",
+           "//",
+           "// Open Sans Semibold, by Steve Matteson, digitized data copyright (c) 2010-2011,",
+           "// Google Corporation. Licensed under the Apache License, Version 2.0; see",
+           "// APACHE.TXT. Drawn here as pictures of its letters: ASCII, and four signs more.",
+           "", '#include "pager_gfx.h"', ""]
+    for name, px in FONTS:
+        f = ImageFont.truetype(path, px)
+        up, down = f.getmetrics()
+        # (the font leaves room above for accents, which are not in here)
+        top = up + f.getbbox("(", anchor="ls")[1]
+        h = up + down - top
+        data, places, widths = [], [], []
+        for ch in CHARS:
+            w = max(1, round(f.getlength(ch)))
+            im = Image.new("L", (w + 2, h), 0)
+            ImageDraw.Draw(im).text((0, up - top), ch, font=f, fill=255, anchor="ls")
+            px_ = im.load()
+            places.append(len(data))
+            widths.append(w)
+            for x in range(w):
+                for y in range(h):
+                    data.append((px_[x, y] * 15 + 127) // 255)
+        packed = [data[i] | (data[i + 1] if i + 1 < len(data) else 0) << 4 for i in range(0, len(data), 2)]
+        out.append(f"static const uint8_t dots_{name}[{len(packed)}] = {{")
+        for i in range(0, len(packed), 24):
+            out.append("\t" + ",".join(str(v) for v in packed[i:i + 24]) + ",")
+        out.append("};")
+        out.append(f"static const uint16_t at_{name}[] = {{ {', '.join(str(p) for p in places)} }};")
+        out.append(f"static const uint8_t wide_{name}[] = {{ {', '.join(str(w) for w in widths)} }};")
+        out.append(f"const struct font font_{name} = {{ {h}, dots_{name}, at_{name}, wide_{name} }};")
+        out.append("")
+        if max(places) > 65535:
+            raise SystemExit("too many dots for 16 bits")
+        print(f"{name}: {px} px, {h} high, {len(packed)} bytes")
+    (ROOT / "engine/pager/pager_font.c").write_text("\n".join(out))
+
+
+LOGO_W, LOGO_H, FINE = 292, 130, 8        # (pager_gfx.h has the first two as well)
+
+
+def curve(*pts):
+    """a path: a point is a corner, three of them in a tuple are a Bezier curve from the last one"""
+    out = [pts[0]]
+    for p in pts[1:]:
+        if isinstance(p[0], tuple):
+            a, (b, c, d) = out[-1], p
+            for i in range(1, 25):
+                t = i / 24
+                u = 1 - t
+                out.append(tuple(u**3*a[k] + 3*u*u*t*b[k] + 3*u*t*t*c[k] + t**3*d[k] for k in (0, 1)))
+        else:
+            out.append(p)
+    return out
+
+
+
+def draw_logo():
+    """what upstream's title has in 68 x 18 characters, as curves; in the proportions that it has on a PC"""
+    ink = Image.new("L", (LOGO_W * FINE, LOGO_H * FINE), 0)
+    X, Y = 1.5, 1.5                                     # room around it
+
+    def shape(path):
+        im = Image.new("L", ink.size, 0)
+        ImageDraw.Draw(im).polygon([((x + X) * FINE, (y + Y) * FINE) for x, y in path], fill=255)
+        return im
+
+    def put(*paths):
+        nonlocal ink
+        for p in paths:
+            ink = ImageChops.lighter(ink, p if isinstance(p, Image.Image) else shape(p))
+
+    def cut(a, *bs):
+        a = a if isinstance(a, Image.Image) else shape(a)
+        for b in bs:
+            a = ImageChops.subtract(a, b if isinstance(b, Image.Image) else shape(b))
+        return a
+
+    def box(x0, y0, x1, y1):
+        return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+    def oval(cx, cy, rx, ry, k=0.56):
+        return curve((cx, cy - ry), ((cx + k*rx, cy - ry), (cx + rx, cy - k*ry), (cx + rx, cy)),
+                     ((cx + rx, cy + k*ry), (cx + k*rx, cy + ry), (cx, cy + ry)),
+                     ((cx - k*rx, cy + ry), (cx - rx, cy + k*ry), (cx - rx, cy)),
+                     ((cx - rx, cy - k*ry), (cx - k*rx, cy - ry), (cx, cy - ry)))
+
+    T, H = 3.2, 91.0                                    # a serif's height; that of a letter
+
+    def stem(x0, x1, left, right, y0=0.0, y1=H, top=1, foot=1):
+        """upright, with a serif at each end that runs into it in a curve"""
+        put(box(x0, y0, x1, y1))
+        for on, y, s in ((top, y0, 1), (foot, y1, -1)):
+            if on:
+                put(curve((x0 - left, y), (x1 + right, y), (x1 + right, y + s*T*0.7),
+                          ((x1 + right*0.35, y + s*T), (x1, y + s*T*1.5), (x1, y + s*T*3.2)), (x0, y + s*T*3.2),
+                          ((x0, y + s*T*1.5), (x0 - left*0.35, y + s*T), (x0 - left, y + s*T*0.7))))
+
+    def bowl(x0, xm, x1, y0, y1, thick, thin):
+        """half a ring, open to the left"""
+        def half(xm, x1, y0, y1):
+            m, r, h = (y0 + y1) / 2, x1 - xm, (y1 - y0) / 2
+            return curve((x0, y0), (xm, y0), ((xm + r*0.62, y0), (x1, m - h*0.62), (x1, m)), ((x1, m + h*0.62), (xm + r*0.62, y1), (xm, y1)), (x0, y1))
+        put(cut(half(xm, x1, y0, y1), half(xm - 1, x1 - thick, y0 + thin, y1 - thin)))
+
+    W, N = 9.6, 4.3                                     # thick, thin
+
+    # B
+    stem(5, 5 + W, 5, 3)
+    bowl(8, 20, 37.5, 0, 43.5, W, N)
+    bowl(8, 21, 42, 43.5 - N, H, W + 0.4, N)
+    # R
+    stem(48.5, 48.5 + W, 5, 4.5)
+    bowl(52, 63, 80.5, 0, 45, W, N)
+    put(curve((61.5, 43), ((67, 43), (69.5, 47), (71.5, 56)), ((74, 69), (75.5, 82), (80, H - T)), (85.5, H - T*0.8), (85.5, H), (72.5, H),
+              ((68.5, 83), (66.5, 68), (63.5, 56)), ((62, 49), (60, 46.5), (56, 45))))
+    # O, an eye, and the cross under it
+    cx, cy, rx, ry = 116.5, 46.0, 27.5, 47.5
+    put(cut(oval(cx, cy, rx, ry), oval(cx, cy, rx - W - 0.6, ry - N - 0.6, 0.55)))
+    a = math.radians(-9)
+
+    def lean(p):
+        x, y = p
+        return cx + x*math.cos(a) - y*math.sin(a), cy + x*math.sin(a) + y*math.cos(a)
+    put([lean(p) for p in curve((0, -29), ((1.6, -14), (8.6, -9), (8.6, 0)), ((8.6, 9), (1.6, 14), (0, 29)), ((-1.6, 14), (-8.6, 9), (-8.6, 0)), ((-8.6, -9), (-1.6, -14), (0, -29)))])
+    w = 4.2
+    put(box(cx - w, cy + ry - 3, cx + w, 126))
+    put(curve((cx - 9, 127), (cx + 9, 127), (cx + 9, 125), ((cx + w + 1, 123.5), (cx + w, 120), (cx + w, 116)), (cx - w, 116), ((cx - w, 120), (cx - w - 1, 123.5), (cx - 9, 125))))
+    for s in (-1, 1):
+        put(curve((cx, 103.3), (cx + s*12, 103.8), ((cx + s*17, 104), (cx + s*20, 102.6), (cx + s*21, 101)), (cx + s*21, 112.6),
+                  ((cx + s*20, 111), (cx + s*17, 109.6), (cx + s*12, 109.8)), (cx, 110.3)))
+    # G
+    gx = 173.0
+    ring = cut(oval(gx, 45.5, 24, 47), oval(gx + 1.2, 45.5, 24 - W, 47 - N - 0.2, 0.55))
+    put(cut(ring, [(gx + 3, 45), (gx + 13.5, 0), (gx + 40, 0), (gx + 40, 71), (gx + 3, 71)], box(gx + 19.9, 60, gx + 40, 95)))
+    # (its beak: down the right side, out of the end of the ring)
+    put(curve((gx + 2, -1.5), ((gx + 9, -1.2), (gx + 14, 2), (gx + 17.2, 7.5)), (gx + 18.2, 0.8), (gx + 20.4, 0.8), (gx + 20.4, 29), (gx + 18.4, 29),
+              ((gx + 17, 16), (gx + 12, 4.6), (gx + 2, 2.9))))
+    stem(gx + 10.3, gx + 10.3 + W, 6, 4.5, 54, 81, 1, 0)
+    # U
+    ux = 207.5
+
+    def u(x0, x1, y1):
+        m, r = (x0 + x1) / 2, (x1 - x0) / 2
+        return curve((x0, 40), (x1, 40), (x1, y1 - 26), ((x1, y1 - 8), (m + r*0.62, y1), (m, y1)), ((m - r*0.62, y1), (x0, y1 - 8), (x0, y1 - 26)))
+    put(cut(u(ux, ux + 33.5, H + 1.5), u(ux + W, ux + 33.5 - N, H - N + 0.4), box(ux + W, 0, ux + 33.5 - N, 41)))
+    stem(ux, ux + W, 5, 5, 0, 60, 1, 0)
+    stem(ux + 33.5 - N, ux + 33.5, 6, 5, 0, 60, 1, 0)
+    # E
+    ex = 255
+    stem(ex, ex + W, 5, 3)
+    put(box(ex + 4, 0, ex + 30, N), box(ex + 4, H - N, ex + 31, H), box(ex + 4, 43.5 - N/2, ex + 21, 43.5 + N/2))
+    put(curve((ex + 18, 0), (ex + 31.5, 0), (ex + 33, 19), (ex + 31, 19), ((ex + 29.5, 9), (ex + 26, N), (ex + 18, N))))
+    put(curve((ex + 18, H), (ex + 33, H), (ex + 35, H - 21), (ex + 33, H - 21), ((ex + 31, H - 9), (ex + 27, H - N), (ex + 18, H - N))))
+    put(curve((ex + 14, 43.5 - N/2), ((ex + 19, 43.5 - N/2), (ex + 21, 38), (ex + 21.4, 33)), (ex + 23.2, 33), (ex + 23.2, 54), (ex + 21.4, 54), ((ex + 21, 49), (ex + 19, 43.5 + N/2), (ex + 14, 43.5 + N/2))))
+    return ink.resize((LOGO_W, LOGO_H), Image.Resampling.BOX)
+
+
+def logo():
+    out = ["// pager_logo.c - made by tools/make-assets: do not edit",
+           "//",
+           "// The title, drawn after the one that Brogue has in characters.",
+           "//",
+           "// Copyright (C) 2026 Luke Macken",
+           "// GNU Affero General Public License version 3 or later; see COPYING.",
+           "", '#include "pager_gfx.h"', "",
+           f"const uint8_t logo_dots[LOGO_W * LOGO_H / 2] = {{"]
+    data = nibbles(draw_logo())
+    out += ["\t" + ",".join(str(v) for v in data[i:i + 26]) + "," for i in range(0, len(data), 26)]
+    out += ["};", ""]
+    (ROOT / "engine/pager/pager_logo.c").write_text("\n".join(out))
+    print(f"engine/pager/pager_logo.c: {LOGO_W} x {LOGO_H}, {len(data)} bytes")
+
+
+tiles()
+logo()
+if len(sys.argv) > 1:
+    font(sys.argv[1])

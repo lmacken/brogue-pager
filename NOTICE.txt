@@ -1,0 +1,37 @@
+Brogue CE for the Hak5 WiFi Pineapple Pager
+
+A port made by a fan, for nothing. WiFi Pineapple is a trademark of its owner,
+who has nothing to do with it. There is NO WARRANTY, to the extent the law
+permits: see COPYING.
+
+What is in it, and under which terms:
+
+Brogue: Community Edition 1.16 (https://github.com/tmewett/BrogueCE)
+  Brogue is by Brian Walker, Copyright 2009-2018
+  The Community Edition is by its contributors, Copyright 2018-2026
+  GNU Affero General Public License, version 3 or later (COPYING)
+Lines were added to ten of its files for the Pager, in December 2026: the
+source has a list of them in engine/UPSTREAM.
+
+The part for the Pager
+  Copyright (C) 2026 Luke Macken
+  GNU Affero General Public License, version 3 or later (COPYING)
+
+tiles.dat, the tiles
+  Copyright (C) Brogue: Community Edition maintainers
+  Drawn by Antony Boucher, after the "Brogue Tiles" of Oryx Design Lab
+  (https://www.oryxdesignlab.com)
+  Creative Commons Attribution-ShareAlike 4.0 International (TILES.TXT,
+  https://creativecommons.org/licenses/by-sa/4.0/)
+They were changed: made smaller, with fewer greys (tools/make-assets).
+
+The letters: Open Sans Semibold, by Steve Matteson
+  Digitized data copyright (C) 2010-2011, Google Corporation
+  Apache License, version 2.0 (APACHE.TXT)
+They were changed: they are pictures of the letters now.
+
+musl, the C library (in the built program)
+  Copyright (C) 2005-2020 Rich Felker, et al.
+  MIT License, and others for parts of it (MUSL.TXT)
+
+The source of all this is at https://github.com/lmacken/brogue-pager

@@ -1,0 +1,42 @@
+Where the source in this directory comes from:
+
+src, external,       Brogue: Community Edition 1.16, https://github.com/tmewett/BrogueCE,
+COPYING, assets      commit 66231522a04d5fc71f91e338582e295b1c680ab7 (tag v1.16)
+assets/tiles.dat     made of assets/tiles.png, which is upstream's (tools/make-assets)
+pager,               written for the Pager. pager/pager_font.c has the letters of
+Makefile.pager       Open Sans in it (tools/make-assets)
+
+The rules of the game are upstream's. In December 2026, lines were added to these
+files, for the Pager, and nothing in them was changed or taken out:
+
+src/brogue/Rogue.h        no letters of a keyboard on buttons; the port's own header; more of a
+                          recording is kept in memory before it is written
+src/brogue/IO.c           messages, boxes, help, lists, the log and typing are the port's
+src/brogue/Items.c        so are the pack and aiming; sounds; the port hears of what does not fit in
+src/brogue/Combat.c       sounds
+src/brogue/Movement.c     sounds; what was recorded before a step is whole. And for GREEN's advice,
+                          a setting that is off as it comes: travel() is as fast as exploring, and
+                          goes on from where the hero is if a web holds him; who crosses lava by
+                          magic has to be able to return; one keeps away from eels, and from whom
+                          no weapon hurts. Without the advice, the hero walks by himself as
+                          upstream's does, step for step ("tests/run green" compares)
+src/brogue/Architect.c    the port hears of doors, fire and explosions
+src/brogue/RogueMain.c    another level, the end of a game; memory that a snapshot needs;
+                          no lists are left behind of what was freed. A wizard who gives
+                          up gets no line in the scores: upstream says of wizard mode that
+                          the score is not saved, and keeps to that for a victory only
+src/brogue/Recordings.c   a saved game goes on in the same file, and from a snapshot; only whole
+                          commands are written, so that a file is good if the battery runs
+                          out; a damaged one is played up to where it is good
+src/brogue/MainMenu.c     the title, its letters and choosing files are the port's
+src/brogue/Time.c         the same for a turn of rest; nothing is read past the edge of the map
+                          by who rests on stairs
+
+Each addition is between "#ifdef PAGER" and "#endif". Without those lines, every file
+is upstream's again, byte for byte: tests/upstream.sha256 has what they were, and
+"tests/run engine" compares.
+
+These were left out: the windows and the terminal, upstream's tests, what builds the
+game for other machines, and its other pictures. src/platform/main.c, null-platform.c,
+src/brogue/Config.c and external are not in the program for the Pager: they are for the
+tests, which play recordings of the Pager's in a Brogue that has nothing of the port in it.

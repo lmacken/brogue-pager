@@ -415,6 +415,9 @@ void printLocationDescription(short x, short y) {
 }
 
 void useKeyAt(item *theItem, short x, short y) {
+#ifdef PAGER
+    if (playerCanSee(x, y)) pager_fx(FX_LEVER);
+#endif
     short layer, i;
     creature *monst;
     char buf[COLS], buf2[COLS], terrainName[COLS], preposition[10];
@@ -520,6 +523,9 @@ static void moveEntrancedMonsters(enum directions dir) {
 }
 
 void becomeAllyWith(creature *monst) {
+#ifdef PAGER
+    if (canSeeMonster(monst)) pager_fx(FX_ALLY);
+#endif
     demoteMonsterFromLeadership(monst);
     // Drop your item.
     if (monst->carriedItem) {
@@ -869,6 +875,9 @@ boolean playerMoves(short direction) {
         return false;
     }
 
+#ifdef PAGER
+    pagerWhole();
+#endif
     // Save thet keystroke up-front; we'll revert if the player cancels.
     recordKeystroke(directionKeys[initialDirection], false, false);
     boolean committed = false; // as long as this is false, the keystroke can be cancelled
@@ -1640,9 +1649,25 @@ static void travelMap(short **distanceMap) {
                 if (!playerMoves(dir)) {
                     rogue.disturbed = true;
                 }
+#ifdef PAGER
+                // As long as in travelRoute(), which has another pause than this
+                if (pauseAnimation(25, PAUSE_BEHAVIOR_DEFAULT)) {
+                    rogue.disturbed = true;
+                }
+                if (false)
+#endif
                 if (pauseAnimation(500, PAUSE_BEHAVIOR_DEFAULT)) {
                     rogue.disturbed = true;
                 }
+#ifdef PAGER
+                // A web may hold him: then the way goes on from where he is, and not
+                // from where he should be (which led onto a web above lava)
+                if (player.loc.x != newX || player.loc.y != newY) {
+                    if (distanceBetween(player.loc, (pos){ newX, newY }) > 1) rogue.disturbed = true;
+                    newX = player.loc.x;
+                    newY = player.loc.y;
+                }
+#endif
                 currentX = newX;
                 currentY = newY;
                 advanced = true;
@@ -1810,6 +1835,13 @@ void populateCreatureCostMap(short **costMap, const creature *monst) {
                 continue;
             }
 
+#ifdef PAGER
+            // What follows leaves no turn to spare, and somebody may stand in the way back
+            if (monst == &player && pager_too_far_out(i, j, tFlags)) {
+                costMap[i][j] = PDS_FORBIDDEN;
+                continue;
+            }
+#endif
             if ((tFlags & T_LAVA_INSTA_DEATH)
                 && !(monst->info.flags & (MONST_IMMUNE_TO_FIRE | MONST_FLIES | MONST_INVULNERABLE))
                 && (monst->status[STATUS_LEVITATING] || monst->status[STATUS_IMMUNE_TO_FIRE])
@@ -1889,6 +1921,9 @@ void populateCreatureCostMap(short **costMap, const creature *monst) {
                     costMap[i][j] += 20;
                 }
 
+#ifdef PAGER
+                costMap[i][j] += pager_reluctance(i, j);
+#endif
                 theItem = itemAtLoc((pos){ i, j });
                 if (theItem && (theItem->flags & ITEM_PLAYER_AVOIDS)) {
                     costMap[i][j] += 10;
@@ -2158,6 +2193,9 @@ void discover(short x, short y) {
 
         if (playerCanSee(x, y)) {
             rogue.disturbed = true;
+#ifdef PAGER
+            pager_fx(FX_SECRET);
+#endif
         }
     }
 }

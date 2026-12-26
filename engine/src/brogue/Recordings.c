@@ -176,6 +176,10 @@ void recordMouseClick(short x, short y, boolean controlKey, boolean shiftKey) {
     recordEvent(&theEvent);
 }
 
+#ifdef PAGER
+static unsigned long wholeTurns;    // how many turns were played when pager_whole was set
+
+#endif
 static void writeHeaderInfo(char *path) {
     unsigned char c[RECORDING_HEADER_LENGTH];
     short i;
@@ -195,6 +199,9 @@ static void writeHeaderInfo(char *path) {
     numberToString(rogue.seed, 8, &c[i]);
     i += 8;
     numberToString(rogue.playerTurnNumber, 4, &c[i]);
+#ifdef PAGER
+    if (recordingBufferIdx) numberToString(wholeTurns, 4, &c[i]);   // (the rest is not in the file)
+#endif
     i += 4;
     numberToString(rogue.deepestLevel, 4, &c[i]);
     i += 4;
@@ -209,6 +216,9 @@ static void writeHeaderInfo(char *path) {
     }
 
     recordFile = fopen(path, "r+b");
+#ifdef PAGER
+    if (!recordFile) return;
+#endif
     rewind(recordFile);
     for (i=0; i<RECORDING_HEADER_LENGTH; i++) {
         putc(c[i], recordFile);
@@ -223,6 +233,26 @@ static void writeHeaderInfo(char *path) {
 }
 
 void flushBufferToFile(void) {
+#ifdef PAGER
+    // Only whole commands: a file that ends in the middle of one cannot be
+    // loaded. (pager_whole is how much of the buffer was there when the last one
+    // began, or the game last waited for a button.) First what is new, and then the header that says so:
+    // without power in between, the header is right about the rest
+    if (!rogue.playbackMode && currentFilePath[0]) {
+        unsigned long n = min(pager_whole, recordingBufferIdx);
+
+        if (!rogue.gameInProgress && (!D_IMMORTAL || rogue.quit) || recordingBufferIdx >= INPUT_RECORD_BUFFER_THRESHOLD) {
+            n = recordingBufferIdx;
+        }
+        if (n && !pager_append(recordingBuffer, n)) return; // (it is still in the buffer)
+        saveFileLength += n;
+        recordingBufferIdx -= n;
+        memmove(recordingBuffer, recordingBuffer + n, recordingBufferIdx);
+        pager_whole = 0;
+        writeHeaderInfo(currentFilePath);
+    }
+    return;
+#endif
     if (rogue.playbackMode) {
         return;
     }
@@ -309,6 +339,9 @@ If this is a different computer from the one on which the recording was saved, t
 might succeed on the original computer."
 
 static void playbackPanic(void) {
+#ifdef PAGER
+    if (pager_load_failed()) return;
+#endif
 
     if (!rogue.playbackOOS) {
         rogue.playbackFastForward = false;
@@ -553,6 +586,9 @@ void initRecording(void) {
         saveFileLength = 1;
         remove(currentFilePath);
         recordFile = fopen(currentFilePath, "wb"); // create the file
+#ifdef PAGER
+        if (recordFile)
+#endif
         fclose(recordFile);
 
         flushBufferToFile(); // header info never makes it into recordingBuffer when recording
@@ -1186,6 +1222,10 @@ void saveGameNoPrompt(void) {
 #define MAX_TEXT_INPUT_FILENAME_LENGTH (COLS - 12) // max length including the suffix
 
 void saveGame(void) {
+#ifdef PAGER
+    pager_leave();
+    return;
+#endif
     char filePathWithoutSuffix[BROGUE_FILENAME_MAX - sizeof(GAME_SUFFIX)], filePath[BROGUE_FILENAME_MAX], defaultPath[BROGUE_FILENAME_MAX];
     boolean askAgain;
 
@@ -1232,6 +1272,13 @@ void saveRecordingNoPrompt(char *filePath) {
 }
 
 void saveRecording(char *filePathWithoutSuffix) {
+#ifdef PAGER
+    if (!rogue.playbackMode) {
+        pager_ended();
+        saveRecordingNoPrompt(filePathWithoutSuffix);
+    }
+    return;
+#endif
     char filePath[BROGUE_FILENAME_MAX], defaultPath[BROGUE_FILENAME_MAX];
     boolean askAgain;
 
@@ -1289,6 +1336,18 @@ static void copyFile(char *fromFilePath, char *toFilePath, unsigned long fromFil
 
 // at the end of loading a saved game, this function transitions into active play mode.
 void switchToPlaying(void) {
+#ifdef PAGER
+    // It goes on in the same file: that is never without a good one in between
+    rogue.playbackMode          = false;
+    rogue.playbackFastForward   = false;
+    rogue.playbackOmniscience   = false;
+    rogue.recording             = true;
+    recordingBufferIdx          = 0;
+    pager_cut(currentFilePath, saveFileLength);
+    updateMessageDisplay();
+    displayLevel();
+    return;
+#endif
     char lastGamePath[BROGUE_FILENAME_MAX];
 
     getAvailableFilePath(lastGamePath, LAST_GAME_NAME, GAME_SUFFIX);
@@ -1322,6 +1381,10 @@ boolean loadSavedGame(void) {
 
     screenDisplayBuffer dbuf;
 
+#ifdef PAGER
+    pager_load_begins();
+    if (!pager_resume(currentFilePath)) {
+#endif
     randomNumbersGenerated = 0;
     rogue.playbackMode = true;
     rogue.playbackFastForward = true;
@@ -1330,6 +1393,10 @@ boolean loadSavedGame(void) {
         blackOutScreen();
         startLevel(rogue.depthLevel, 1);
     }
+#ifdef PAGER
+    }
+    saveFileLength = pager_load_limit(saveFileLength);
+#endif
 
     if (recordingLocation < saveFileLength) {
 
@@ -1345,6 +1412,9 @@ boolean loadSavedGame(void) {
                && !rogue.gameHasEnded
                && !rogue.playbackOOS) {
 
+#ifdef PAGER
+            pager_loading(recordingLocation, saveFileLength);
+#endif
             rogue.RNG = RNG_COSMETIC;
             nextBrogueEvent(&theEvent, false, true, false);
             rogue.RNG = RNG_SUBSTANTIVE;
@@ -1358,6 +1428,9 @@ boolean loadSavedGame(void) {
                     rogue.creaturesWillFlashThisTurn = false; // prevent monster flashes from showing up on screen
                     nextBrogueEvent(&theEvent, true, false, true);
                     if (rogue.gameHasEnded || theEvent.eventType == KEYSTROKE && theEvent.param1 == ESCAPE_KEY) {
+#ifdef PAGER
+                        pager_loading(0, 0);
+#endif
                         return false;
                     }
                 }
@@ -1367,6 +1440,13 @@ boolean loadSavedGame(void) {
         }
     }
 
+#ifdef PAGER
+    pager_loading(0, 0);
+    if (pager_load_again()) {
+        freeEverything();
+        return loadSavedGame();
+    }
+#endif
     if (!rogue.gameHasEnded && !rogue.playbackOOS) {
         switchToPlaying();
     }
@@ -1523,3 +1603,29 @@ void RNGLog(char *message) {
     fputs(message, RNGLogFile);
 #endif
 }
+#ifdef PAGER
+void pagerWhole(void) {
+    if (rogue.playbackMode || !rogue.recording) return;
+    pager_whole = recordingBufferIdx;
+    wholeTurns = rogue.playerTurnNumber;
+    if (pager_whole > 200) flushBufferToFile();
+}
+
+long pagerRecorded(void) {
+    flushBufferToFile();
+    return saveFileLength;
+}
+
+void pagerContinue(long from) {
+    fillBufferFromFile();       // (so that there is a header to look at)
+    saveFileIdx = 0;
+    fillBufferFromFile();
+    recordingBufferIdx = 32;
+    recordingLocation = 0;
+    saveFileLength = RECORDING_HEADER_LENGTH;
+    saveFileLength = recallNumber(4);
+    saveFileIdx = from;
+    fillBufferFromFile();
+    recordingLocation = from;
+}
+#endif

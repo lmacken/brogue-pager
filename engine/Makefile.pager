@@ -1,0 +1,73 @@
+# Makefile.pager - Brogue CE for the Hak5 WiFi Pineapple Pager
+#
+#   make -f Makefile.pager CROSS=mipsel-openwrt-linux-musl-      build/pager/brogue
+#   make -f Makefile.pager CROSS=... HEADLESS=1                  build/headless/brogue
+#   make -f Makefile.pager HOST=1                                build/host/brogue
+#   make -f Makefile.pager HOST=1 SANITIZE=address,undefined     build/asan/brogue
+#   make -f Makefile.pager HOST=1 PLAIN=1                        build/plain/brogue
+#
+# HEADLESS is the game without the hardware, which the tests run in an
+# emulator. HOST is that built for the machine this runs on. PLAIN is upstream's
+# own game with none of the port in it, for a terminal that shows nothing: the
+# tests play recordings of the Pager's with it (brogue -vn FILE).
+
+ifdef HOST
+  HEADLESS := 1
+  CC := gcc
+  OBJCOPY := objcopy
+  NAME := $(if $(PLAIN),plain,$(if $(SANITIZE),asan,host))
+  OPT := -O1 -g -fno-pie $(if $(SANITIZE),-fsanitize=$(SANITIZE) -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
+  LINK := -no-pie
+else
+  CC := $(CROSS)gcc
+  OBJCOPY := $(CROSS)objcopy
+  ARCH := -march=24kec -mtune=24kec -mbranch-likely
+  NAME := $(if $(HEADLESS),headless,pager)
+  OPT := -O2 -fomit-frame-pointer -flto=auto
+  LINK := -static -no-pie
+  WHOLE := -flinker-output=nolto-rel
+endif
+B := build/$(NAME)
+
+CFLAGS := $(OPT) $(ARCH) -std=gnu99 -fno-strict-aliasing -fwrapv -fsigned-char -ffp-contract=off \
+  -ffunction-sections -fdata-sections $(EXTRA)
+WARN := -Wall -Wextra -Wno-missing-field-initializers -Wno-format-truncation -Wno-stringop-truncation \
+  -Wno-sign-compare
+CPPFLAGS := -D_GNU_SOURCE -DBROGUE_EXTRA_VERSION='""' -DDATADIR=. -Isrc/brogue -Isrc/platform -Isrc/variants -Ipager \
+  $(if $(PLAIN),,-DPAGER $(if $(SANITIZE),,-DSNAPSHOTS))
+LDFLAGS := $(LINK) -Wl,--gc-sections
+LIBS := -lm -lpthread
+
+# (Config.c is for the settings of a PC)
+ENGINE := $(filter-out $(if $(PLAIN),,src/brogue/Config.c),$(sort $(wildcard src/brogue/*.c src/variants/*.c))) src/platform/platformdependent.c
+PAGER := $(addprefix pager/,pager_main.c pager_gfx.c pager_font.c pager_logo.c pager_view.c pager_play.c pager_menu.c pager_ui.c \
+  pager_title.c pager_feel.c pager_sound.c pager_save.c pager_radio.c pager_input.c \
+  $(if $(HEADLESS),pager_headless.c pager_scene.c,pager_device.c))
+PC := src/platform/main.c src/platform/null-platform.c external/cJSON/cJSON.c
+
+O_ENGINE := $(ENGINE:%.c=$(B)/%.o)
+O_REST := $(patsubst %.c,$(B)/%.o,$(if $(PLAIN),$(PC),$(PAGER)))
+
+$(B)/brogue: $(if $(PLAIN)$(SANITIZE),$(O_ENGINE),$(B)/engine.o) $(O_REST)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LIBS)
+
+# All of the engine as one, with its variables in one place and its memory
+# from pager_save.c: that is what a snapshot of a game is made of.
+$(B)/engine.o: $(O_ENGINE) pager/pager.ld
+	$(CC) $(CFLAGS) -w $(WHOLE) -r -nostdlib -Wl,-T,pager/pager.ld -o $@.all $(O_ENGINE)
+	$(OBJCOPY) --redefine-sym malloc=engine_malloc --redefine-sym calloc=engine_calloc \
+	  --redefine-sym realloc=engine_realloc --redefine-sym free=engine_free $@.all $@
+	@rm -f $@.all
+
+# (upstream's own warnings are upstream's)
+$(B)/src/%.o $(B)/external/%.o: WARN := -w
+
+$(B)/%.o: %.c Makefile.pager
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -MMD -c -o $@ $<
+
+clean:
+	rm -rf build
+
+.PHONY: clean
+-include $(O_ENGINE:.o=.d) $(O_REST:.o=.d)
